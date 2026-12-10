@@ -1,0 +1,11 @@
+{
+    "name": "docs-sparsemap-bench",
+    "private": true,
+    "type": "module",
+    "description": "Google Docs' position-keyed SparseMap and alternatives, in Java, compiled with J2CL and Closure, replayed against a trace recorded in Docs.",
+    "scripts": {
+        "build": "node scripts/build.mjs --pretty",
+        "test": "node test/fuzz.mjs",
+        "bench": "node scripts/run.mjs"
+    }
+}

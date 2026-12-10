@@ -1,0 +1,14 @@
+module(name = "docs_sparsemap_bench")
+
+# Before rules_cc, so its Xcode-aware C toolchain (which knows the new SDKs' SDKSettings.json
+# dependency) wins over Bazel's auto-configured one for the protobuf host tools.
+bazel_dep(name = "apple_support", version = "2.11.0", repo_name = "build_bazel_apple_support")
+
+bazel_dep(name = "j2cl", version = "20261026")
+bazel_dep(name = "rules_closure", version = "0.15.0")
+bazel_dep(name = "rules_jvm_external", version = "6.6")
+
+# J2CL's samples need an empty maven.install() at the root
+# (bazel-contrib/rules_jvm_external#1438).
+maven = use_extension("@rules_jvm_external//:extensions.bzl", "maven")
+maven.install()

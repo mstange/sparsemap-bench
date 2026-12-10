@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docs SparseMap Bench</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap">
+<style>
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --fg: #1b2230; --muted: #5b6577; --line: #d9dee7; --soft: #eef1f5;
+  --v-original: #b5541c; --v-tailwalk: #8a5fb0; --v-jsmap: #9a7b12; --v-dense: #1f6f8b;
+  --good: #1f6f8b; --bad: #b5541c;
+  --win3: #1f6f8b; --win2: #5a9db3; --win1: #b9dbe6; --even: #e9edf3; --lose1: #f6cdb3; --lose2: #e58a57; --lose3: #b5541c;
+  --win-fg: #ffffff; --even-fg: #1b2230;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12161d; --surface: #1a2029; --fg: #e4e8ef; --muted: #9aa4b5; --line: #2c3442; --soft: #222a35;
+    --v-original: #f08a4b; --v-tailwalk: #b994dc; --v-jsmap: #d9b84a; --v-dense: #5cc0e0;
+    --good: #5cc0e0; --bad: #f08a4b;
+    --win3: #5cc0e0; --win2: #3a8aa6; --win1: #1f4d5c; --even: #2a313d; --lose1: #5a3420; --lose2: #a5562c; --lose3: #f08a4b;
+    --win-fg: #0d1117; --even-fg: #e4e8ef; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12161d; --surface: #1a2029; --fg: #e4e8ef; --muted: #9aa4b5; --line: #2c3442; --soft: #222a35;
+  --v-original: #f08a4b; --v-tailwalk: #b994dc; --v-jsmap: #d9b84a; --v-dense: #5cc0e0;
+  --good: #5cc0e0; --bad: #f08a4b;
+  --win3: #5cc0e0; --win2: #3a8aa6; --win1: #1f4d5c; --even: #2a313d; --lose1: #5a3420; --lose2: #a5562c; --lose3: #f08a4b;
+  --win-fg: #0d1117; --even-fg: #e4e8ef; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 32px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 40px; }
+h1, h2, h3 { font-family: var(--font-display); margin: 0; line-height: 1.15; text-wrap: balance; }
+h1 { font-size: 2.1rem; font-weight: 600; }
+h2 { font-size: 1.35rem; font-weight: 600; }
+h3 { font-size: 1rem; font-weight: 600; }
+p { margin: 0; max-width: 72ch; }
+a { color: inherit; text-decoration-color: var(--muted); text-underline-offset: 2px; }
+code { font-family: var(--font-mono); font-size: 0.9em; }
+.tag { font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.lede { color: var(--muted); font-size: 1.05rem; }
+header, section { display: grid; gap: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: grid; gap: 14px; min-width: 0; }
+.variants { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+.variant { gap: 6px; align-content: start; border-top: 4px solid var(--c); }
+.variant .name { font-family: var(--font-mono); font-weight: 600; color: var(--c); }
+.variant p { font-size: 0.9rem; }
+.variant a { font-size: 0.8rem; font-family: var(--font-mono); color: var(--muted); }
+.tablebox { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 0.92rem; }
+th, td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: top; }
+th:first-child, td:first-child { text-align: left; }
+thead th { font-weight: 500; color: var(--muted); font-size: 0.8rem; }
+thead th .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--c); margin-right: 6px; }
+tbody tr:last-child td { border-bottom: none; }
+tr.mine td:first-child { font-weight: 600; }
+.num { font-family: var(--font-mono); font-size: 0.86rem; }
+.bar { display: block; height: 6px; border-radius: 2px; background: var(--c); margin: 4px 0 0 auto; }
+.rel { display: block; font-size: 0.74rem; color: var(--muted); }
+.rel.good { color: var(--good); }
+.rel.bad { color: var(--bad); }
+.ok { color: var(--good); }
+.warn { color: var(--bad); }
+.note { color: var(--muted); font-size: 0.86rem; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+button.primary, button.secondary { font: inherit; font-size: 0.92rem; border-radius: 6px; padding: 8px 16px; cursor: pointer; }
+button.primary { border: 1px solid var(--fg); background: var(--fg); color: var(--bg); }
+button.secondary { border: 1px solid var(--line); background: var(--surface); color: var(--fg); }
+button:disabled { opacity: 0.45; cursor: default; }
+button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--good); outline-offset: 2px; }
+progress { width: 220px; accent-color: var(--good); }
+.status { font-family: var(--font-mono); font-size: 0.82rem; color: var(--muted); }
+.tabrow { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
+.tabrow .tag { min-width: 64px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.tabs button { font: inherit; font-size: 0.86rem; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 999px; padding: 5px 12px; cursor: pointer; }
+.tabs button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.matrices { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+.matrix { display: grid; gap: 8px; align-content: start; min-width: 0; }
+.matrix table { table-layout: fixed; }
+.matrix th, .matrix td { text-align: center; padding: 0; border: none; }
+.matrix thead th { padding: 4px 2px 8px; }
+.matrix tbody th { text-align: left; font-weight: 500; font-size: 0.82rem; color: var(--muted); padding-right: 8px; width: 92px; }
+.cell { margin: 2px; height: 46px; border-radius: 6px; display: grid; place-items: center; align-content: center; font-family: var(--font-mono); font-size: 0.86rem; font-weight: 600; }
+.cell small { font-weight: 400; font-size: 0.66rem; opacity: 0.85; }
+.c-win3 { background: var(--win3); color: var(--win-fg); }
+.c-win2 { background: var(--win2); color: var(--win-fg); }
+.c-win1 { background: var(--win1); color: var(--even-fg); }
+.c-even { background: var(--even); color: var(--even-fg); }
+.c-lose1 { background: var(--lose1); color: var(--even-fg); }
+.c-lose2 { background: var(--lose2); color: var(--win-fg); }
+.c-lose3 { background: var(--lose3); color: var(--win-fg); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.8rem; color: var(--muted); align-items: center; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 18px; height: 12px; border-radius: 3px; display: inline-block; }
+ol.steps { margin: 0; padding-left: 1.3em; display: grid; gap: 10px; max-width: 76ch; }
+ol.steps li::marker { font-family: var(--font-mono); color: var(--muted); }
+.snippet pre { margin: 0; max-height: 132px; overflow: auto; background: var(--soft); border-radius: 6px; padding: 10px 12px; font-family: var(--font-mono); font-size: 0.74rem; line-height: 1.45; white-space: pre-wrap; word-break: break-all; }
+textarea { width: 100%; min-height: 84px; resize: vertical; font-family: var(--font-mono); font-size: 0.78rem; background: var(--soft); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.findings { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.finding { align-content: start; gap: 6px; }
+.finding .k { font-family: var(--font-mono); font-size: 0.74rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--c); }
+.finding p { font-size: 0.92rem; }
+.missing { border-color: var(--bad); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="tag">J2CL &middot; Closure ADVANCED &middot; ES5</div>
+    <h1>Docs SparseMap bench</h1>
+    <p class="lede">Google Docs keeps style runs, entity positions and spellcheck marks in maps from document position to value. Its map stores the values in a JS array indexed by position, which is mostly holes. This page replays the map calls Docs made while someone typed against Docs' class and three alternatives, each written in Java and compiled the way Docs compiles kix_core.</p>
+  </header>
+
+  <section aria-labelledby="variants-h">
+    <h2 id="variants-h">The variants</h2>
+    <div class="variants" id="variants"></div>
+    <p class="card missing" id="missing" hidden>The compiled variants aren't there. Run <code>node scripts/build.mjs</code> (needs Bazel and JDK 21), then reload.</p>
+  </section>
+
+  <section aria-labelledby="run-h">
+    <h2 id="run-h">Run it in this browser</h2>
+    <div class="card">
+      <p>Replays a trace recorded on a 45,000-character document (40 typed characters, 35 backspaces), then runs a grid of synthetic keystrokes that looks for where each variant loses. About a minute in total; close other heavy tabs first.</p>
+      <div class="controls">
+        <button id="run" type="button" class="primary">Run benchmark</button>
+        <progress id="progress" max="1" value="0" hidden></progress>
+        <span class="status" id="status"></span>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="replay-h">
+    <h2 id="replay-h">Replay of real Docs typing</h2>
+    <p>Before each run every map is rebuilt from a snapshot taken during recording; after it, every map must end in exactly the recorded state. Each sample replays a batch of fresh copies so that it lasts at least 50 ms.</p>
+    <div class="card">
+      <div class="tablebox"><table id="replay-table"></table></div>
+      <p class="note" id="replay-note"></p>
+    </div>
+  </section>
+
+  <section aria-labelledby="own-h">
+    <h2 id="own-h">Replay your own document</h2>
+    <div class="card">
+      <ol class="steps">
+        <li>Open a Google Docs document for editing, open the web console (Firefox and Chrome may ask you to type <code>allow pasting</code> first), paste this and press Enter:
+          <div class="snippet"><pre id="snippet"></pre></div>
+          <div class="controls"><button id="copy-snippet" type="button" class="secondary">Copy snippet</button><span class="status" id="copy-status"></span></div>
+        </li>
+        <li>Type in the document for a while: a sentence or two, some backspaces, whatever you want to measure.</li>
+        <li>In the console run <code>copy(stopDocsTrace())</code>. That copies the trace: operations, positions and opaque value ids, no document text.</li>
+        <li>Paste it here, or pick a saved trace file:
+          <textarea id="paste" placeholder="Paste a trace here" aria-label="Trace"></textarea>
+          <div class="controls">
+            <button id="run-own" type="button" class="primary">Replay this trace</button>
+            <input id="file" type="file" accept=".json,application/json,text/plain" aria-label="Trace file">
+            <span class="status" id="own-status"></span>
+          </div>
+        </li>
+      </ol>
+      <div class="tablebox"><table id="own-table" hidden></table></div>
+      <p class="note">The snippet can't see the three helper functions that read the values array directly; their reads are recorded as plain lookups, which slightly favors Docs' original code.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="worst-h">
+    <h2 id="worst-h">Where each variant loses</h2>
+    <p>Synthetic keystrokes shaped like Docs': every map is shifted at the edit position, then existing keys are looked up, at Docs' measured ratio (left) or ten times as many lookups (right). Each cell is the variant's time divided by Docs' original: below 1, the variant is faster.</p>
+    <div class="card">
+      <div class="tabrow"><span class="tag">Engine</span><div class="tabs" id="engine-tabs" role="group" aria-label="Engine"></div></div>
+      <div class="tabrow"><span class="tag">Variant</span><div class="tabs" id="variant-tabs" role="group" aria-label="Variant"></div></div>
+      <div class="matrices" id="matrices"></div>
+      <div class="legend" id="legend"></div>
+      <div class="tablebox"><table id="extra-table"></table></div>
+    </div>
+    <div class="findings" id="findings"></div>
+  </section>
+
+  <p class="note">Recorded results for other browsers come from <code>web/results.js</code>, written by <code>node scripts/run.mjs</code>, which runs this page in Firefox and Chrome through WebDriver. The variants' source is in <code>variants/</code>; <code>node scripts/build.mjs --pretty</code> also writes the compiled bundles with readable names to <code>dist/pretty/</code>.</p>
+</div>
+
+<script src="data/reference-trace.js"></script>
+<script src="dist/original.js"></script>
+<script src="dist/tailwalk.js"></script>
+<script src="dist/jsmap.js"></script>
+<script src="dist/dense.js"></script>
+<script src="web/bench.js"></script>
+<script src="web/snippet.js"></script>
+<script src="web/results.js"></script>
+<script src="web/findings.js"></script>
+<script>
+(function () {
+  "use strict";
+  var INFO = {
+    original: { title: "Docs' class", text: "Values in a JS array indexed by position, mostly holes. A shift past the key at 60% moves the tail in place; an earlier one builds a new values array, one sparse write per entry." },
+    tailwalk: { title: "Never rebuild", text: "Docs' class, except that shift always moves the tail in place, deleting and writing one sparse element per moved key, however long the tail." },
+    jsmap: { title: "Values in a Map", text: "Docs' class with the holey array replaced by a JS Map from position to value. The code is otherwise the same, the 60% rule included." },
+    dense: { title: "Dense values", text: "Values in a dense array in the same order as the sorted keys. Shift only adds to keys; a lookup is a binary search." }
+  };
+  var REC = (window.RESULTS && window.RESULTS.engines) || {};
+  var engines = {};
+  Object.keys(REC).forEach(function (k) { engines[k] = REC[k]; });
+  var $ = function (id) { return document.getElementById(id); };
+  var fmt = function (v, d) { return v.toLocaleString("en-US", { maximumFractionDigits: d || 0, minimumFractionDigits: d || 0 }); };
+  var color = function (v) { return "--c: var(--v-" + v + ", var(--muted))"; };
+  var built = Bench.variants();
+  function engineName() {
+    var ua = navigator.userAgent, m;
+    if ((m = /Firefox\/(\d+)/.exec(ua))) return "Firefox " + m[1];
+    if ((m = /Edg\/(\d+)/.exec(ua))) return "Edge " + m[1];
+    if ((m = /Chrome\/(\d+)/.exec(ua))) return "Chrome " + m[1];
+    if ((m = /Version\/(\d+).*Safari/.exec(ua))) return "Safari " + m[1];
+    return "This browser";
+  }
+  function known() {
+    var names = built.slice();
+    Object.keys(engines).forEach(function (k) { var r = engines[k].replay; if (r) Object.keys(r.implementations).forEach(function (v) { if (names.indexOf(v) < 0) names.push(v); }); });
+    return names;
+  }
+
+  $("variants").innerHTML = Object.keys(INFO).map(function (v) {
+    return '<div class="card variant" style="' + color(v) + '"><span class="name">' + v + "</span><h3>" + INFO[v].title + "</h3><p>" + INFO[v].text + '</p><a href="variants/' + v + '/sparsemap/SparseMap.java">variants/' + v + "/sparsemap/SparseMap.java</a></div>";
+  }).join("");
+  $("missing").hidden = built.length > 0;
+
+  function replayRows(rows, tableId, noteId) {
+    if (!rows.length) { $(tableId).innerHTML = '<tbody><tr><td class="note">No results yet. Press Run benchmark.</td></tr></tbody>'; if (noteId) $(noteId).textContent = ""; return; }
+    var names = known().filter(function (v) { return rows.some(function (x) { return x.r.implementations[v]; }); });
+    var perKey = function (r, v) { return r.implementations[v] ? r.implementations[v].medianMs / (r.keystrokes || 1) * 1000 : NaN; };
+    var max = 0;
+    rows.forEach(function (x) { names.forEach(function (v) { var t = perKey(x.r, v); if (t > max) max = t; }); });
+    var h = "<thead><tr><th>" + (rows[0].label ? "Trace" : "Engine") + "</th>" + names.map(function (v) { return '<th style="' + color(v) + '"><span class="sw"></span>' + v + "</th>"; }).join("") + "<th>Maps ending as recorded</th></tr></thead><tbody>";
+    rows.forEach(function (x) {
+      var r = x.r, o = perKey(r, "original"), unit = r.keystrokes ? " &micro;s" : " &micro;s/run", bad = [];
+      h += '<tr class="' + (x.mine ? "mine" : "") + '"><td>' + x.name + "</td>";
+      names.forEach(function (v) {
+        var t = perKey(r, v);
+        if (isNaN(t)) { h += "<td></td>"; return; }
+        if (r.implementations[v].mismatchedMaps) bad.push(v + " " + fmt(r.maps - r.implementations[v].mismatchedMaps));
+        var x = t <= o ? o / t : t / o, rel = v === "original" ? "" : '<span class="rel ' + (t <= o ? "good" : "bad") + '">' + fmt(x, x < 2 ? 2 : 1) + "&times; " + (t <= o ? "faster" : "slower") + "</span>";
+        h += '<td class="num" style="' + color(v) + '">' + fmt(t) + unit + rel + '<span class="bar" style="width:' + Math.max(2, Math.round(t / max * 110)) + 'px"></span></td>';
+      });
+      h += '<td class="num">' + (bad.length ? '<span class="warn">' + bad.join(", ") + " of " + fmt(r.maps) + "</span>" : '<span class="ok">all ' + fmt(r.maps) + "</span>") + "</td></tr>";
+    });
+    $(tableId).innerHTML = h + "</tbody>";
+    if (noteId) $(noteId).textContent = "Per keystroke, median of 7 samples per variant, alternating. Bars are to scale across the table. Bold: this browser.";
+  }
+  function renderReplay() {
+    var rows = Object.keys(engines).filter(function (k) { return engines[k].replay; }).map(function (k) { return { name: engines[k].name, r: engines[k].replay, mine: k === "here" }; });
+    rows.sort(function (a, b) { return (b.mine ? 1 : 0) - (a.mine ? 1 : 0); });
+    replayRows(rows, "replay-table", "replay-note");
+  }
+
+  var current = null, currentVariant = "dense";
+  function renderGrid() {
+    var names = Object.keys(engines).filter(function (k) { return engines[k].grid; });
+    if (!names.length) { $("engine-tabs").innerHTML = ""; $("variant-tabs").innerHTML = ""; $("matrices").innerHTML = '<p class="note">No results yet. Press Run benchmark.</p>'; $("extra-table").innerHTML = ""; $("legend").innerHTML = ""; return; }
+    names.sort(function (a, b) { return (b === "here") - (a === "here"); });
+    if (!current || names.indexOf(current) < 0) current = names[0];
+    var grid = engines[current].grid;
+    var vs = known().filter(function (v) { return v !== "original" && grid[0].us[v] !== undefined; });
+    if (vs.indexOf(currentVariant) < 0) currentVariant = vs[vs.length - 1];
+    $("engine-tabs").innerHTML = names.map(function (k) { return '<button type="button" data-k="' + k + '" aria-pressed="' + (k === current) + '">' + engines[k].name + "</button>"; }).join("");
+    Array.prototype.forEach.call($("engine-tabs").children, function (b) { b.addEventListener("click", function () { current = b.dataset.k; renderGrid(); }); });
+    $("variant-tabs").innerHTML = vs.map(function (v) { return '<button type="button" data-v="' + v + '" aria-pressed="' + (v === currentVariant) + '">' + v + "</button>"; }).join("");
+    Array.prototype.forEach.call($("variant-tabs").children, function (b) { b.addEventListener("click", function () { currentVariant = b.dataset.v; renderGrid(); }); });
+    var V = currentVariant, sizes = [44, 375, 2000, 10000], ats = [0.05, 0.5, 0.95, 0.999];
+    var atLabel = { 0.05: "5%", 0.5: "50%", 0.95: "95%", 0.999: "99.9%" };
+    var cls = function (r) { return r < 0.2 ? "c-win3" : r < 0.6 ? "c-win2" : r < 0.95 ? "c-win1" : r <= 1.05 ? "c-even" : r < 1.2 ? "c-lose1" : r < 1.5 ? "c-lose2" : "c-lose3"; };
+    var h = "";
+    [[620, "Docs' lookup ratio"], [6200, "Ten times the lookups"]].forEach(function (g) {
+      h += '<div class="matrix"><h3>' + g[1] + '</h3><div class="tablebox"><table><thead><tr><th></th>' + ats.map(function (a) { return "<th>" + atLabel[a] + "</th>"; }).join("") + "</tr></thead><tbody>";
+      sizes.forEach(function (n) {
+        h += "<tr><th>" + fmt(n) + " entries</th>";
+        ats.forEach(function (a) {
+          var row = grid.filter(function (x) { return x.n === n && x.at === a && x.gets === g[0] && !x.label; })[0];
+          if (!row) { h += "<td></td>"; return; }
+          var o = row.us.original, t = row.us[V];
+          h += '<td><div class="cell ' + cls(t / o) + '" title="original ' + fmt(o) + " µs, " + V + " " + fmt(t) + ' µs per keystroke">' + fmt(t / o, 2) + "<small>" + fmt(o) + " / " + fmt(t) + "</small></div></td>";
+        });
+        h += "</tr>";
+      });
+      h += '</tbody></table></div><p class="note">Columns: how far into the document the typing happens. Rows: entries per map. Small print: original / ' + V + ' &micro;s per keystroke, scaled to Docs\' 67 maps.</p></div>';
+    });
+    $("matrices").innerHTML = h;
+    var extra = grid.filter(function (x) { return x.label; });
+    $("extra-table").innerHTML = "<thead><tr><th>Other cases</th><th>Entries</th><th>Document</th><th>Edit at</th>" + known().filter(function (v) { return extra.length && extra[0].us[v] !== undefined; }).map(function (v) { return '<th style="' + color(v) + '"><span class="sw"></span>' + v + "</th>"; }).join("") + "</tr></thead><tbody>" + extra.map(function (x) {
+      return "<tr><td>" + x.label + '</td><td class="num">' + fmt(x.n) + '</td><td class="num">' + fmt(x.doc) + '</td><td class="num">' + fmt(x.at * 100, x.at === 0.999 ? 1 : 0) + "%</td>" + known().filter(function (v) { return x.us[v] !== undefined; }).map(function (v) {
+        var r = x.us[v] / x.us.original;
+        return '<td class="num">' + fmt(x.us[v]) + " &micro;s" + (v === "original" ? "" : '<span class="rel ' + (r < 0.95 ? "good" : r > 1.05 ? "bad" : "") + '">' + fmt(r, 2) + "</span>") + "</td>";
+      }).join("") + "</tr>";
+    }).join("") + "</tbody>";
+    var items = [["c-win3", "below 0.2"], ["c-win2", "0.2 to 0.6"], ["c-win1", "0.6 to 0.95"], ["c-even", "about even"], ["c-lose1", "1.05 to 1.2"], ["c-lose2", "1.2 to 1.5"], ["c-lose3", "above 1.5"]];
+    $("legend").innerHTML = "<span>" + V + " / original:</span>" + items.map(function (i) { return '<span><i class="' + i[0] + '"></i>' + i[1] + "</span>"; }).join("");
+  }
+
+  $("findings").innerHTML = (window.FINDINGS || []).map(function (f) {
+    return '<div class="card finding" style="' + color(f.variant) + '"><span class="k">' + f.variant + " &middot; " + f.verdict + "</span><h3>" + f.title + "</h3><p>" + f.text + "</p></div>";
+  }).join("");
+
+  var busy = false;
+  function lock(b) { busy = b; $("run").disabled = b || !built.length; $("run-own").disabled = b || !built.length; }
+  function progress(done, total, text) { var p = $("progress"); p.hidden = done >= total; p.max = total; p.value = done; $("status").textContent = text; }
+  function runAll() {
+    if (busy || !built.length) return Promise.resolve();
+    lock(true);
+    var here = engines.here = { name: engineName() + " (this browser)" }, cases = Bench.cases().length;
+    progress(0, 1, "replaying the trace…");
+    return Bench.replayAsync(Bench.decode(TRACE), { onProgress: function (d, t) { progress(d, t + cases, "replay, sample " + d + " of " + t); } }).then(function (r) {
+      here.replay = r; renderReplay();
+      var offset = (built.length * 8);
+      return Bench.gridAsync(function (row, d, t) { progress(d + offset, t + offset, "grid, case " + d + " of " + t); });
+    }).then(function (rows) {
+      here.grid = rows; current = "here"; renderGrid();
+      progress(1, 1, "done"); lock(false);
+      return here;
+    });
+  }
+  $("run").addEventListener("click", function () { runAll(); });
+
+  $("snippet").textContent = window.RECORD_SNIPPET || "";
+  $("copy-snippet").addEventListener("click", function () {
+    var text = window.RECORD_SNIPPET || "";
+    var done = function () { $("copy-status").textContent = "Copied"; };
+    var fallback = function () { var r = document.createRange(); r.selectNodeContents($("snippet")); var s = getSelection(); s.removeAllRanges(); s.addRange(r); $("copy-status").textContent = "Selected; press Copy"; };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+  });
+  $("file").addEventListener("change", function (e) {
+    var f = e.target.files && e.target.files[0];
+    if (!f) return;
+    f.text().then(function (t) { $("paste").value = t; $("own-status").textContent = f.name + " loaded"; });
+  });
+  var ownRows = [];
+  $("run-own").addEventListener("click", function () {
+    if (busy) return;
+    var T, P;
+    try { T = JSON.parse($("paste").value.trim()); P = Bench.decode(T); }
+    catch (e) { $("own-status").textContent = "That isn't a trace: " + e.message; return; }
+    lock(true);
+    $("own-status").textContent = "replaying " + fmt(P.count) + " operations…";
+    Bench.replayAsync(P, { onProgress: function (d, t) { $("own-status").textContent = "sample " + d + " of " + t; } }).then(function (r) {
+      var when = T.meta && T.meta.recordedAt ? new Date(T.meta.recordedAt).toLocaleString() : "pasted trace";
+      ownRows.unshift({ name: when + " &middot; " + fmt(P.count) + " ops, " + (r.keystrokes ? fmt(r.keystrokes) + " keystrokes" : "keystrokes unknown") + " &middot; " + engineName(), label: true, r: r });
+      $("own-table").hidden = false;
+      replayRows(ownRows, "own-table");
+      $("own-status").textContent = "done";
+      lock(false);
+    });
+  });
+
+  lock(false);
+  renderReplay();
+  renderGrid();
+
+  // scripts/run.mjs opens index.html?auto and collects window.__auto.
+  if (new URLSearchParams(location.search).has("auto")) {
+    setTimeout(function () { runAll().then(function (here) { window.__auto = { engine: engineName(), replay: here.replay, grid: here.grid }; }); }, 300);
+  }
+})();
+</script>
+</body>
+</html>
