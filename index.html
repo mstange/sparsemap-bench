@@ -128,7 +128,8 @@ textarea { width: 100%; min-height: 84px; resize: vertical; font-family: var(--f
   <section aria-labelledby="run-h">
     <h2 id="run-h">Run it in this browser</h2>
     <div class="card">
-      <p>Replays a trace recorded on a 45,000-character document (40 typed characters, 35 backspaces), then runs a grid of synthetic keystrokes that looks for where each variant loses. About a minute in total; close other heavy tabs first.</p>
+      <p>Replays a trace recorded on a 45,000-character document (40 typed characters, 35 backspaces), times the map rebuilds of the topsitebench Docs workload, then runs a grid of synthetic keystrokes that looks for where each variant loses. About a minute and a half in total; close other heavy tabs first.</p>
+      <p class="note" id="settings-note"></p>
       <div class="controls">
         <button id="run" type="button" class="primary">Run benchmark</button>
         <progress id="progress" max="1" value="0" hidden></progress>
@@ -139,10 +140,23 @@ textarea { width: 100%; min-height: 84px; resize: vertical; font-family: var(--f
 
   <section aria-labelledby="replay-h">
     <h2 id="replay-h">Replay of real Docs typing</h2>
-    <p>Before each run every map is rebuilt from a snapshot taken during recording; after it, every map must end in exactly the recorded state. Each sample replays a batch of fresh copies so that it lasts at least 50 ms.</p>
+    <p>Before each run every map is rebuilt from a snapshot taken during recording; after it, every map must end in exactly the recorded state. Each sample replays a batch of fresh copies so that it lasts at least 50 ms. Each copy has every position moved by one more than the copy before, so that no copy writes the keys of an earlier one: real typing never repeats, and Firefox makes sparse writes to keys it has seen before much faster.</p>
     <div class="card">
       <div class="tablebox"><table id="replay-table"></table></div>
       <p class="note" id="replay-note"></p>
+    </div>
+  </section>
+
+  <section aria-labelledby="rebuilds-h">
+    <h2 id="rebuilds-h">Rebuilding maps on every keystroke</h2>
+    <p>Four maps with the sizes of the style-run maps that the topsitebench Docs workload rebuilds on every keystroke (193, 609, 757 and 329 entries over a 43,000-character document), each keystroke inserting a character after the first 25 keys of each map. Before 60% of the keys Docs' class rebuilds the values array, one sparse write per entry, and every key after the edit has moved since the last keystroke.</p>
+    <div class="card">
+      <div class="tablebox"><table id="rebuilds-table"></table></div>
+      <p class="note" id="rebuilds-note"></p>
+    </div>
+    <div class="card">
+      <h3>Why Firefox pays more for these writes</h3>
+      <p>SpiderMonkey stores the elements of a holey array as properties of the array's hidden class (its shape), and keeps arrays of up to a few hundred properties on shapes shared between objects, interned in one table for the whole page. A write to a key no array had at that point makes a new shape and a lookup in that table, whose cost grows with the rest of the page's heap. When the keys move on every keystroke, nearly every write is such a write. V8 writes into a hash table that belongs to the array, so it doesn't matter to it whether the keys are new. <code>jsmap</code> and <code>dense</code> make no sparse writes at all.</p>
     </div>
   </section>
 
@@ -211,6 +225,9 @@ textarea { width: 100%; min-height: 84px; resize: vertical; font-family: var(--f
   var fmt = function (v, d) { return v.toLocaleString("en-US", { maximumFractionDigits: d || 0, minimumFractionDigits: d || 0 }); };
   var color = function (v) { return "--c: var(--v-" + v + ", var(--muted))"; };
   var built = Bench.variants();
+  var params = new URLSearchParams(location.search);
+  var SETTINGS = { heap: params.has("heap") ? +params.get("heap") : 300000, keys: params.get("keys") || "fresh" };
+  $("settings-note").textContent = (SETTINGS.heap ? "Before the first run the page makes " + fmt(SETTINGS.heap) + " objects with distinct shapes and keeps them alive, standing in for the rest of Docs' heap (?heap=0 turns this off). " : "No stand-in heap (?heap=0). ") + (SETTINGS.keys === "fresh" ? "Replay copies get fresh keys (?keys=recorded replays the recorded positions every time)." : "Replay copies all use the recorded positions (?keys=" + SETTINGS.keys + ").");
   function engineName() {
     var ua = navigator.userAgent, m;
     if ((m = /Firefox\/(\d+)/.exec(ua))) return "Firefox " + m[1];
@@ -256,6 +273,30 @@ textarea { width: 100%; min-height: 84px; resize: vertical; font-family: var(--f
     var rows = Object.keys(engines).filter(function (k) { return engines[k].replay; }).map(function (k) { return { name: engines[k].name, r: engines[k].replay, mine: k === "here" }; });
     rows.sort(function (a, b) { return (b.mine ? 1 : 0) - (a.mine ? 1 : 0); });
     replayRows(rows, "replay-table", "replay-note");
+  }
+
+  function renderRebuilds() {
+    var rows = Object.keys(engines).filter(function (k) { return engines[k].rebuilds; }).map(function (k) { return { name: engines[k].name, r: engines[k].rebuilds, mine: k === "here" }; });
+    rows.sort(function (a, b) { return (b.mine ? 1 : 0) - (a.mine ? 1 : 0); });
+    if (!rows.length) { $("rebuilds-table").innerHTML = '<tbody><tr><td class="note">No results yet. Press Run benchmark.</td></tr></tbody>'; $("rebuilds-note").textContent = ""; return; }
+    var names = known().filter(function (v) { return rows.some(function (x) { return x.r.implementations[v]; }); });
+    var max = 0;
+    rows.forEach(function (x) { names.forEach(function (v) { var i = x.r.implementations[v]; if (i && i.us > max) max = i.us; }); });
+    var h = "<thead><tr><th>Engine</th>" + names.map(function (v) { return '<th style="' + color(v) + '"><span class="sw"></span>' + v + "</th>"; }).join("") + "</tr></thead><tbody>";
+    rows.forEach(function (x) {
+      var o = x.r.implementations.original ? x.r.implementations.original.us : NaN;
+      h += '<tr class="' + (x.mine ? "mine" : "") + '"><td>' + x.name + "</td>";
+      names.forEach(function (v) {
+        var i = x.r.implementations[v];
+        if (!i) { h += "<td></td>"; return; }
+        var t = i.us, f = t <= o ? o / t : t / o;
+        var rel = v === "original" ? "" : '<span class="rel ' + (t <= o ? "good" : "bad") + '">' + fmt(f, f < 2 ? 2 : f < 10 ? 1 : 0) + "&times; " + (t <= o ? "faster" : "slower") + "</span>";
+        h += '<td class="num" style="' + color(v) + '">' + fmt(t, t < 10 ? 1 : 0) + " &micro;s" + rel + '<span class="bar" style="width:' + Math.max(2, Math.round(t / max * 110)) + 'px"></span></td>';
+      });
+      h += "</tr>";
+    });
+    $("rebuilds-table").innerHTML = h + "</tbody>";
+    $("rebuilds-note").textContent = "Per keystroke, median of 7 samples of at least 50 ms per variant, alternating. Bars are to scale across the table. Bold: this browser.";
   }
 
   var current = null, currentVariant = "dense";
@@ -311,12 +352,18 @@ textarea { width: 100%; min-height: 84px; resize: vertical; font-family: var(--f
   function runAll() {
     if (busy || !built.length) return Promise.resolve();
     lock(true);
-    var here = engines.here = { name: engineName() + " (this browser)" }, cases = Bench.cases().length;
-    progress(0, 1, "replaying the trace…");
-    return Bench.replayAsync(Bench.decode(TRACE), { onProgress: function (d, t) { progress(d, t + cases, "replay, sample " + d + " of " + t); } }).then(function (r) {
+    var here = engines.here = { name: engineName() + " (this browser)" }, cases = Bench.cases().length, replaySteps = built.length * 8, rebuildSteps = built.length * 7;
+    var total = replaySteps + rebuildSteps + cases;
+    progress(0, 1, SETTINGS.heap ? "making the stand-in heap…" : "replaying the trace…");
+    return new Promise(function (resolve) { setTimeout(resolve, 0); }).then(function () {
+      Bench.liveShapes(SETTINGS.heap);
+      return Bench.replayAsync(Bench.decode(TRACE), { keys: SETTINGS.keys, onProgress: function (d, t) { progress(d, total, "replay, sample " + d + " of " + t); } });
+    }).then(function (r) {
       here.replay = r; renderReplay();
-      var offset = (built.length * 8);
-      return Bench.gridAsync(function (row, d, t) { progress(d + offset, t + offset, "grid, case " + d + " of " + t); });
+      return Bench.rebuildsAsync({ onProgress: function (d, t) { progress(replaySteps + d, total, "rebuilds, sample " + d + " of " + t); } });
+    }).then(function (r) {
+      here.rebuilds = r; renderRebuilds();
+      return Bench.gridAsync(function (row, d, t) { progress(replaySteps + rebuildSteps + d, total, "grid, case " + d + " of " + t); });
     }).then(function (rows) {
       here.grid = rows; current = "here"; renderGrid();
       progress(1, 1, "done"); lock(false);
@@ -345,7 +392,8 @@ textarea { width: 100%; min-height: 84px; resize: vertical; font-family: var(--f
     catch (e) { $("own-status").textContent = "That isn't a trace: " + e.message; return; }
     lock(true);
     $("own-status").textContent = "replaying " + fmt(P.count) + " operations…";
-    Bench.replayAsync(P, { onProgress: function (d, t) { $("own-status").textContent = "sample " + d + " of " + t; } }).then(function (r) {
+    Bench.liveShapes(SETTINGS.heap);
+    Bench.replayAsync(P, { keys: SETTINGS.keys, onProgress: function (d, t) { $("own-status").textContent = "sample " + d + " of " + t; } }).then(function (r) {
       var when = T.meta && T.meta.recordedAt ? new Date(T.meta.recordedAt).toLocaleString() : "pasted trace";
       ownRows.unshift({ name: when + " &middot; " + fmt(P.count) + " ops, " + (r.keystrokes ? fmt(r.keystrokes) + " keystrokes" : "keystrokes unknown") + " &middot; " + engineName(), label: true, r: r });
       $("own-table").hidden = false;
@@ -357,11 +405,12 @@ textarea { width: 100%; min-height: 84px; resize: vertical; font-family: var(--f
 
   lock(false);
   renderReplay();
+  renderRebuilds();
   renderGrid();
 
   // scripts/run.mjs opens index.html?auto and collects window.__auto.
-  if (new URLSearchParams(location.search).has("auto")) {
-    setTimeout(function () { runAll().then(function (here) { window.__auto = { engine: engineName(), replay: here.replay, grid: here.grid }; }); }, 300);
+  if (params.has("auto")) {
+    setTimeout(function () { runAll().then(function (here) { window.__auto = { engine: engineName(), settings: SETTINGS, replay: here.replay, rebuilds: here.rebuilds, grid: here.grid }; }); }, 300);
   }
 })();
 </script>

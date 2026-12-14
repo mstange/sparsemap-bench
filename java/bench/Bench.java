@@ -172,6 +172,16 @@ public final class Bench {
     return new Scenario(entries, mapCount, doc, at, gets, inserts);
   }
 
+  /**
+   * The Docs workload's rebuilds: one map per entry of sizes, keys spread over a document of length
+   * doc, and each keystroke inserting a character after the first prefix keys of every map. Before
+   * 60% of the keys Docs' class rebuilds each values array, so the keys written move every time.
+   */
+  @JsMethod
+  public static Object newRebuilds(JsIntArray sizes, int doc, int prefix) {
+    return new Scenario(sizes, doc, prefix);
+  }
+
   /** One keystroke of the scenario; returns a checksum. */
   @JsMethod
   public static int keystroke(Object scenario) {

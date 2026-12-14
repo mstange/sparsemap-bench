@@ -48,29 +48,74 @@
         return { ops: D, snap: snap, fin: fin, maps: maps, count: n, keystrokes: (T.meta && T.meta.keystrokes) || null };
     }
 
+    // Operations whose first argument is a position, and those whose second one is too.
+    var POS_A = [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14, 17], POS_B = [14, 17];
+    // The trace with every position moved by off, so that its maps are built with keys no earlier
+    // copy used: SpiderMonkey keeps sparse elements in shapes, which a repeated replay reuses.
+    function moved(P, off) {
+        if (!off) return P;
+        var D = P.ops, n = P.count, a = new Array(n), b = new Array(n), value = D.value.slice(), i;
+        var isA = {}, isB = {};
+        POS_A.forEach(function (c) { isA[c] = true; });
+        POS_B.forEach(function (c) { isB[c] = true; });
+        for (i = 0; i < n; i++) {
+            var c = D.code[i];
+            a[i] = isA[c] ? D.a[i] + off : D.a[i];
+            b[i] = isB[c] && D.b[i] !== 0x7fffffff ? D.b[i] + off : D.b[i];
+            if (c === 16) value[i] = D.value[i].map(function (k) { return k + off; });
+        }
+        var add = function (k) { return k + off; };
+        return {
+            ops: { code: D.code, map: D.map, a: a, b: b, value: value, other: D.other },
+            snap: { map: P.snap.map, key: P.snap.key.map(add), value: P.snap.value },
+            fin: { count: P.fin.count, key: P.fin.key.map(add), value: P.fin.value },
+            maps: P.maps, count: n, keystrokes: P.keystrokes,
+        };
+    }
+    var copies = 0;
+    function offsetFor(keys) {
+        return keys === "fresh" ? ++copies : keys === "same" ? 1 : 0;
+    }
+
+    // Objects with distinct shapes kept alive, standing in for the rest of Docs' heap: SpiderMonkey
+    // interns every shape in one table per zone, so the size of the heap sets the cost of a sparse
+    // write that makes a new shape.
+    var heap = [];
+    function liveShapes(n) {
+        for (var i = heap.length; i < n; i++) {
+            var o = {};
+            o["p" + (i % 4000)] = 1;
+            o["q" + ((i / 4000) | 0)] = 2;
+            heap.push(o);
+        }
+        return heap.length;
+    }
+
     function prepare(V, P) { return V.prepare(P.maps, P.snap.map, P.snap.key, P.snap.value); }
     function run(V, P, h) { var D = P.ops; return V.run(h, D.code, D.map, D.a, D.b, D.value, D.other); }
 
-    function timeBatch(V, P, k) {
-        var copies = [], c;
-        for (c = 0; c < k; c++) copies.push(prepare(V, P));
+    function timeBatch(V, P, k, keys) {
+        var traces = [], handles = [], c;
+        for (c = 0; c < k; c++) { traces.push(moved(P, offsetFor(keys))); handles.push(prepare(V, traces[c])); }
         var t0 = performance.now();
-        for (c = 0; c < k; c++) run(V, P, copies[c]);
+        for (c = 0; c < k; c++) run(V, traces[c], handles[c]);
         return (performance.now() - t0) / k;
     }
-    function batchSize(V, P) {
-        for (var k = 1; k < 4096; k *= 2) if (timeBatch(V, P, k) * k >= 50) return k;
+    function batchSize(V, P, keys) {
+        for (var k = 1; k < 4096; k *= 2) if (timeBatch(V, P, k, keys) * k >= 50) return k;
         return 4096;
     }
 
     // Times every variant, alternating, yielding between samples. onProgress(done, total).
+    // opts.keys: "fresh" moves every copy's positions to keys no earlier copy used, "same" moves
+    // every copy by the same amount, and anything else replays the recorded positions.
     function replayAsync(P, opts) {
         opts = opts || {};
-        var all = root.SparseMapVariants, names = variants(), samples = opts.samples || 7, times = {}, out = {}, k = {};
+        var all = root.SparseMapVariants, names = variants(), samples = opts.samples || 7, times = {}, out = {}, k = {}, keys = opts.keys;
         names.forEach(function (n) {
-            var h = prepare(all[n], P);
-            run(all[n], P, h);
-            out[n] = { mismatchedMaps: all[n].validate(h, P.fin.count, P.fin.key, P.fin.value) };
+            var Q = moved(P, offsetFor(keys)), h = prepare(all[n], Q);
+            run(all[n], Q, h);
+            out[n] = { mismatchedMaps: all[n].validate(h, Q.fin.count, Q.fin.key, Q.fin.value) };
             times[n] = [];
         });
         var steps = [];
@@ -78,17 +123,48 @@
         var total = steps.length + names.length, done = 0;
         return new Promise(function (resolve) {
             (function next() {
-                if (done < names.length) { var n0 = names[done]; k[n0] = batchSize(all[n0], P); }
-                else if (done < total) { var n1 = steps[done - names.length]; times[n1].push(timeBatch(all[n1], P, k[n1])); }
+                if (done < names.length) { var n0 = names[done]; k[n0] = batchSize(all[n0], P, keys); }
+                else if (done < total) { var n1 = steps[done - names.length]; times[n1].push(timeBatch(all[n1], P, k[n1], keys)); }
                 else {
                     names.forEach(function (n) {
                         var a = times[n].slice().sort(function (x, y) { return x - y; });
                         out[n].medianMs = a[a.length >> 1]; out[n].minMs = a[0]; out[n].batch = k[n];
                     });
-                    return resolve({ implementations: out, ops: P.count, maps: P.maps, keystrokes: P.keystrokes });
+                    return resolve({ implementations: out, ops: P.count, maps: P.maps, keystrokes: P.keystrokes, keys: keys || "recorded" });
                 }
                 done++;
                 if (opts.onProgress) opts.onProgress(done, total);
+                setTimeout(next, 0);
+            })();
+        });
+    }
+
+    // The topsitebench Docs workload's rebuilds (Bench.newRebuilds): four maps with the sizes of the
+    // workload's style-run maps, each keystroke inserting after the first 25 keys of each. Every
+    // variant keeps its own maps across samples, so the keys keep moving. onProgress(done, total).
+    var REBUILDS = { sizes: [193, 609, 757, 329], doc: 43000, prefix: 25 };
+    function rebuildsAsync(opts) {
+        opts = opts || {};
+        var all = root.SparseMapVariants, names = variants(), samples = opts.samples || 7, budget = opts.budgetMs || 50, scen = {}, us = {}, out = {};
+        names.forEach(function (n) {
+            scen[n] = all[n].newRebuilds(REBUILDS.sizes, REBUILDS.doc, REBUILDS.prefix);
+            for (var w = 0; w < 20; w++) all[n].keystroke(scen[n]);
+            us[n] = [];
+        });
+        var steps = [];
+        for (var s = 0; s < samples; s++) names.forEach(function (n, j) { steps.push(names[(j + s) % names.length]); });
+        var done = 0;
+        return new Promise(function (resolve) {
+            (function next() {
+                if (done >= steps.length) {
+                    names.forEach(function (n) { var a = us[n].slice().sort(function (x, y) { return x - y; }); out[n] = { us: a[a.length >> 1], minUs: a[0] }; });
+                    return resolve({ implementations: out, sizes: REBUILDS.sizes, doc: REBUILDS.doc, prefix: REBUILDS.prefix });
+                }
+                var n = steps[done], V = all[n], keys = 0, t0 = performance.now(), t;
+                do { V.keystroke(scen[n]); keys++; t = performance.now() - t0; } while (t < budget || keys < 3);
+                us[n].push(t / keys * 1000);
+                done++;
+                if (opts.onProgress) opts.onProgress(done, steps.length);
                 setTimeout(next, 0);
             })();
         });
@@ -135,5 +211,5 @@
         });
     }
 
-    root.Bench = { variants: variants, decode: decode, replayAsync: replayAsync, cases: cases, gridAsync: gridAsync };
+    root.Bench = { variants: variants, decode: decode, replayAsync: replayAsync, rebuildsAsync: rebuildsAsync, liveShapes: liveShapes, cases: cases, gridAsync: gridAsync };
 })(this);

@@ -17,5 +17,6 @@ if (!goog.global['SparseMapVariants']) {
   'run': Bench.run,
   'validate': Bench.validate,
   'newScenario': Bench.newScenario,
+  'newRebuilds': Bench.newRebuilds,
   'keystroke': Bench.keystroke,
 };
