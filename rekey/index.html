@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Sparse rekey</title>
+<style>
+    :root { color-scheme: light dark; font: 14px/1.4 system-ui, sans-serif; }
+    body { margin: 16px; }
+    pre { white-space: pre-wrap; }
+</style>
+<p>Rebuilds four sparse arrays per keystroke with keys that move, like the Docs workload's
+<code>SparseMap.put</code>. Options go in the query string, e.g. <code>?shapes=0&amp;fixed=true</code>;
+see <code>DEFAULTS</code> in rekey.js.</p>
+<pre id="out">Running…</pre>
+<script src="rekey.js"></script>
+<script>
+    setTimeout(() => {
+        const q = new URLSearchParams(location.search);
+        const r = runRekey(parseOptions([...q].filter(([k]) => k !== "auto").map(([k, v]) => k + "=" + v)));
+        r.engine = navigator.userAgent;
+        r.summary = summary(r);
+        document.getElementById("out").textContent =
+            summary(r) + "\n\n" +
+            JSON.stringify(r, null, 1);
+        window.__auto = r;
+    }, 100);
+</script>

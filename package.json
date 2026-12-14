@@ -6,6 +6,7 @@
     "scripts": {
         "build": "node scripts/build.mjs --pretty",
         "test": "node test/fuzz.mjs",
-        "bench": "node scripts/run.mjs"
+        "bench": "node scripts/run.mjs",
+        "rekey": "node scripts/run-rekey.mjs"
     }
 }

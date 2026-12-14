@@ -64,6 +64,58 @@ Replay of the trace, per keystroke:
 - **jsmap** halves the trace with the same algorithm. Reads are slower, so it loses at the very end of a document in Chrome (up to 1.7 times) and in small read-heavy documents (2.5 times).
 - **tailwalk** doesn't help: it is 4% slower on the trace, and up to 1.7 times slower in Chrome near the start of large maps. The cost is the sparse writes themselves, not the rebuild.
 
+## rekey: the cross-browser gap
+
+The trace replay above doesn't show the Firefox/Chrome gap that the topsitebench Docs workload
+(`docseditor-closure`) has in `SparseMap.put`: on an Intel NUC (i5-1340P, Windows), Firefox is
+0.81 times Chrome's time on the replay, but 2.39 times on the workload's `put` (19.3 against 8.1 ms
+per Speedometer iteration). `rekey/` is a plain-JS microbenchmark with the workload's gap.
+
+```
+open rekey/index.html                     # options in the query string, see DEFAULTS in rekey.js
+node scripts/run-rekey.mjs firefox,chrome 4 "" "shapes=0" "fixed=true"
+js rekey/rekey.js shapes=0                # also SpiderMonkey and V8 shells, and node
+```
+
+**What it does.** Each keystroke rebuilds four fresh arrays of 193, 609, 757 and 329 ascending keys
+over positions 0 to 43,000 with the workload's `put` (`array[key] = value`), as the workload
+rebuilds its style-run maps. Only the first 25 keys, before the caret, keep their value; every
+later key moves on every keystroke. 30 iterations of 60 keystrokes; the figure is the mean of the
+middle half of the iterations after the first. 300,000 objects with distinct shapes stay alive
+through the run.
+
+**Why it is slow in Firefox.** SpiderMonkey stores sparse elements as properties, and keeps an
+object on shared shapes until it has 256 to 800 properties, so each write interns a new shape in the
+zone's shape table (`SharedShape::getPropMapShape`). Keys that moved make shapes no array had
+before, so nearly every write creates one. V8 writes into a dictionary that belongs to the array,
+whatever the keys.
+
+**How it was matched to the workload.**
+- **Op stream.** The four maps and their sizes come from the workload's own map calls, recorded in
+  Firefox: 247 rebuilt arrays with more than 100 entries, in groups of four per keystroke, take
+  63% of its 184,000 puts. On the NUC a replay of the whole recording is 2.0 times slower in Firefox
+  on its first run and 1.6 times over 12 runs; it also replays 47,000 one-element arrays and other
+  writes that cost the same in both.
+- **Shape table.** In the workload's Firefox profile on an M-series Mac, the shape table lookup
+  (`lookupForAdd`) is 70% of `getPropMapShape`. Without live objects the bench has 57%; with
+  30,000, 63%; 100,000, 64%; 300,000, 71%, on the same build. The filler stands in for the rest of
+  the app's heap, whose shapes are in the same table.
+- **Code path.** In the bench's Firefox profile, `getPropMapShape` is 52% of the sparse adds; it is
+  55% of the workload's `put`.
+
+**Results** (Intel NUC i5-1340P, Windows, Firefox Nightly 164, Chrome Canary 161, headless, pinned
+to the performance cores with `start /affinity FF`, 4 fresh sessions each, per iteration):
+
+| | Firefox | Chrome | Firefox / Chrome |
+|---|---|---|---|
+| defaults | 22.6 ms | 9.0 ms | 2.52 |
+| `shapes=0` | 17.0 ms | 8.8 ms | 1.93 |
+| `fixed=true` (every keystroke writes the same keys) | 3.2 ms | 7.8 ms | 0.41 |
+
+Without the pinning, Windows moves the headless browsers between performance and efficiency cores,
+and Chrome's iterations alternate between about 8 and 17 ms. Firefox's mean is about 13% above the
+figure, from iterations with a major GC, which have to mark the 300,000 objects.
+
 ## Layout
 
 | Path | |
@@ -74,5 +126,6 @@ Replay of the trace, per keystroke:
 | `BUILD`, `MODULE.bazel` | One `j2cl_application` per variant (and a `_pretty` one) |
 | `index.html`, `web/` | The page, the console snippet, recorded results and findings |
 | `test/fuzz.mjs` | Differential test |
+| `rekey/`, `scripts/run-rekey.mjs` | The cross-browser microbenchmark |
 
 Private: the trace comes from the reference document.
