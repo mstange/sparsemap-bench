@@ -5,14 +5,14 @@ to value. Its map class keeps the keys sorted and the values in a JS array index
 which is mostly holes. This repository has that class and three alternatives, written in Java and
 compiled the way Docs compiles kix_core: J2CL, then the Closure Compiler in ADVANCED mode to ES5,
 with J2CL's production defaults (`jre.checks.checkLevel=NORMAL`, `jre.classMetadata=STRIPPED`). A
-page replays a trace of the map calls Docs made while someone typed, and synthetic keystrokes,
-against each one.
+page replays a trace of the map calls Docs made while someone typed, the map rebuilds of the
+topsitebench Docs workload, and synthetic keystrokes, against each one, in whatever browser opens it.
 
 ```
 node scripts/build.mjs --pretty   # dist/<variant>.js, and dist/pretty/ with readable names
-open index.html                   # press Run benchmark (about a minute)
+open index.html                   # press Run benchmark (about a minute and a half)
 node test/fuzz.mjs                # every variant against a model of the map, on random traces
-node scripts/run.mjs              # optional: records Firefox and Chrome into web/results.js
+node scripts/run.mjs firefox,chrome "M1 Max Mac"   # optional: records both browsers into web/results.js
 ```
 
 Building needs bazelisk and JDK 21 (Homebrew `openjdk@21`; override with `SPARSEMAP_JAVA_HOME`).
@@ -46,65 +46,68 @@ The class is recognizable in the bundle by `shift`'s `.6000000238418579`.
 - **What:** every call into the class and its helpers on the 45,000-character reference document, during 40 typed characters and 35 backspaces. That is 87,330 operations on 3,763 maps, with keys up to 44,163.
 - **Contents:** positions and opaque value ids, no text.
 - **Replay:** maps are rebuilt from snapshots before each run, and every map must end in the recorded state.
+- **Fresh keys:** each copy of the trace has every position moved by one more than the copy before (`moved` in `web/bench.js`). Replaying the recorded positions again and again lets Firefox reuse the shapes its sparse writes made on the first copy, which real typing never does: on the Intel NUC the recorded positions put Firefox level with Chrome on `original`, fresh keys at 1.2 times, and fresh keys with the stand-in heap at 1.7 times. `?keys=recorded` turns this off.
 
 You can record your own trace with the console snippet on the page (`web/snippet.js`). It can't see the helpers that read the values array directly, so their reads are recorded as plain lookups.
 
 [`Bench`](java/bench/Bench.java), the driver, is Java compiled into every bundle, so the calls into the map are J2CL code as in Docs. The page ([`web/bench.js`](web/bench.js)) only decodes the trace and times the runs.
 
-## Findings (2026-12-10, Firefox 163 Nightly and Chrome 161, M-series Mac)
+## The stand-in heap
 
-Replay of the trace, per keystroke:
+Before the first run the page makes 300,000 objects with distinct shapes and keeps them alive
+(`?heap=0` turns this off). SpiderMonkey interns shapes in one table per zone, so a sparse write
+that makes a new shape costs more on a page with a big heap, as Docs is. The number is a
+calibration, not a measured count of Docs' shapes: in the workload's Firefox profile on the Mac, the
+shape table lookup (`lookupForAdd`) is 70% of `SharedShape::getPropMapShape`; `rekey` (below) has
+57% without live objects, 63% with 30,000, 64% with 100,000 and 71% with 300,000.
+
+## The workload's rebuilds
+
+The topsitebench Docs workload (`docseditor-closure`) spends 2.4 times as long in Firefox as in
+Chrome in `SparseMap.put` (19.3 against 8.1 ms per Speedometer iteration on an Intel NUC). Most of
+its puts come from rebuilding four style-run maps on every keystroke, of about 193, 609, 757 and
+329 entries over positions up to 43,000, each sharing only its first 25 to 35 keys with the last
+version, because every key after the caret moves. `Bench.newRebuilds` does this through each
+variant: four maps of those sizes, each keystroke inserting a character after the first 25 keys of
+each. Before 60% of the keys Docs' class rebuilds the values array, one sparse write per entry.
+
+## Findings (2026-12-14, Firefox 164 Nightly and Chrome 161, with the stand-in heap and fresh keys)
+
+Per keystroke, on an M1 Max Mac and an Intel NUC (i5-1340P, Windows, pinned to the performance cores
+with `start /affinity FF`):
 
 | | original | tailwalk | jsmap | dense |
 |---|---|---|---|---|
-| Firefox | 250 µs | 260 µs | 118 µs | 20 µs |
-| Chrome | 235 µs | 246 µs | 102 µs | 12 µs |
+| Replay, Firefox, Mac | 400 µs | 367 µs | 127 µs | 20 µs |
+| Replay, Chrome, Mac | 243 µs | 252 µs | 112 µs | 14 µs |
+| Replay, Firefox, NUC | 487 µs | 430 µs | 122 µs | 20 µs |
+| Replay, Chrome, NUC | 312 µs | 324 µs | 118 µs | 16 µs |
+| Rebuilds, Firefox, Mac | 362 µs | 227 µs | 90 µs | 3.1 µs |
+| Rebuilds, Chrome, Mac | 163 µs | 234 µs | 87 µs | 1.1 µs |
+| Rebuilds, Firefox, NUC | 485 µs | 237 µs | 86 µs | 2.9 µs |
+| Rebuilds, Chrome, NUC | 190 µs | 282 µs | 85 µs | 1.7 µs |
 
-- **dense** is 12 times faster in Firefox and 20 times in Chrome, and more than 100 times faster on heavily formatted documents. It loses when typing at the very end of a document. There Docs' shift walks only a few keys, while each lookup pays a binary search. At 99.9% of the way through, it is up to 2 times slower in Firefox and 2 to 2.8 times in Chrome. A 600-character document typed at its end with heavy lookups is 3 times slower. The absolute loss is tens to a few hundred µs per keystroke.
-- **jsmap** halves the trace with the same algorithm. Reads are slower, so it loses at the very end of a document in Chrome (up to 1.7 times) and in small read-heavy documents (2.5 times).
-- **tailwalk** doesn't help: it is 4% slower on the trace, and up to 1.7 times slower in Chrome near the start of large maps. The cost is the sparse writes themselves, not the rebuild.
+- **dense** is 20 to 24 times faster on the trace in Firefox and 17 to 20 times in Chrome, and more than 100 times faster on the rebuilds. It loses when typing at the very end of a document, where Docs' shift walks only a few keys while each lookup pays a binary search: at 99.9% of the way through it is up to 2 times slower in Firefox and 2 to 3.1 times in Chrome, and a 600-character document typed at its end with heavy lookups is 2.1 to 3.5 times slower. The absolute loss is up to about 400 µs per keystroke.
+- **jsmap** is 3 to 4 times faster on the trace in Firefox and 2.2 to 2.7 times in Chrome, with the same algorithm. Reads are slower, so it loses at the very end of a document in Chrome (up to 1.8 times) and in small read-heavy documents typed at their end (2 to 2.7 times in both).
+- **The browser gap:** Docs' class is 1.6 times slower in Firefox on the trace and 2.2 to 2.6 times on the rebuilds. jsmap is within 15% of Chrome in Firefox; dense is 1.3 to 1.4 times Chrome's time, at 20 µs.
+- **tailwalk** splits the browsers: 1.6 to 2 times faster than Docs' class on the rebuilds in Firefox, 1.4 to 1.5 times slower in Chrome, and 2.8 times slower there on a small document.
 
-## rekey: the cross-browser gap
+## rekey: the gap in plain JS
 
-The trace replay above doesn't show the Firefox/Chrome gap that the topsitebench Docs workload
-(`docseditor-closure`) has in `SparseMap.put`: on an Intel NUC (i5-1340P, Windows), Firefox is
-0.81 times Chrome's time on the replay, but 2.39 times on the workload's `put` (19.3 against 8.1 ms
-per Speedometer iteration). `rekey/` is a plain-JS microbenchmark with the workload's gap.
+`rekey/` is the rebuilds in about 90 lines of plain JS, for engine work: it runs in the
+SpiderMonkey and V8 shells and in node as well as in a page, with no build.
 
 ```
 open rekey/index.html                     # options in the query string, see DEFAULTS in rekey.js
 node scripts/run-rekey.mjs firefox,chrome 4 "" "shapes=0" "fixed=true"
-js rekey/rekey.js shapes=0                # also SpiderMonkey and V8 shells, and node
+js rekey/rekey.js shapes=0
 ```
 
-**What it does.** Each keystroke rebuilds four fresh arrays of 193, 609, 757 and 329 ascending keys
-over positions 0 to 43,000 with the workload's `put` (`array[key] = value`), as the workload
-rebuilds its style-run maps. Only the first 25 keys, before the caret, keep their value; every
-later key moves on every keystroke. 30 iterations of 60 keystrokes; the figure is the mean of the
-middle half of the iterations after the first. 300,000 objects with distinct shapes stay alive
-through the run.
-
-**Why it is slow in Firefox.** SpiderMonkey stores sparse elements as properties, and keeps an
-object on shared shapes until it has 256 to 800 properties, so each write interns a new shape in the
-zone's shape table (`SharedShape::getPropMapShape`). Keys that moved make shapes no array had
-before, so nearly every write creates one. V8 writes into a dictionary that belongs to the array,
-whatever the keys.
-
-**How it was matched to the workload.**
-- **Op stream.** The four maps and their sizes come from the workload's own map calls, recorded in
-  Firefox: 247 rebuilt arrays with more than 100 entries, in groups of four per keystroke, take
-  63% of its 184,000 puts. On the NUC a replay of the whole recording is 2.0 times slower in Firefox
-  on its first run and 1.6 times over 12 runs; it also replays 47,000 one-element arrays and other
-  writes that cost the same in both.
-- **Shape table.** In the workload's Firefox profile on an M-series Mac, the shape table lookup
-  (`lookupForAdd`) is 70% of `getPropMapShape`. Without live objects the bench has 57%; with
-  30,000, 63%; 100,000, 64%; 300,000, 71%, on the same build. The filler stands in for the rest of
-  the app's heap, whose shapes are in the same table.
-- **Code path.** In the bench's Firefox profile, `getPropMapShape` is 52% of the sparse adds; it is
-  55% of the workload's `put`.
-
-**Results** (Intel NUC i5-1340P, Windows, Firefox Nightly 164, Chrome Canary 161, headless, pinned
-to the performance cores with `start /affinity FF`, 4 fresh sessions each, per iteration):
+Each keystroke builds four fresh arrays of 193, 609, 757 and 329 ascending keys over positions 0 to
+43,000; only the first 25 keys keep their value from one keystroke to the next. 30 iterations of 60
+keystrokes; the figure is the mean of the middle half of the iterations after the first, which
+leaves out Firefox's iterations with a major GC (they mark the 300,000 objects) and smooths its
+millisecond timer. On the NUC (4 fresh sessions each, per iteration):
 
 | | Firefox | Chrome | Firefox / Chrome |
 |---|---|---|---|
@@ -112,9 +115,11 @@ to the performance cores with `start /affinity FF`, 4 fresh sessions each, per i
 | `shapes=0` | 17.0 ms | 8.8 ms | 1.93 |
 | `fixed=true` (every keystroke writes the same keys) | 3.2 ms | 7.8 ms | 0.41 |
 
-Without the pinning, Windows moves the headless browsers between performance and efficiency cores,
-and Chrome's iterations alternate between about 8 and 17 ms. Firefox's mean is about 13% above the
-figure, from iterations with a major GC, which have to mark the 300,000 objects.
+In SpiderMonkey the arrays must stay under 800 keys to show the gap: from 256 properties an object
+may go to dictionary mode, and at 800 it always does, after which its writes no longer intern
+shared shapes (one array of 1,888 keys: 1.9 times). Without pinning, Windows moves the headless
+browsers between performance and efficiency cores, and Chrome's times alternate between about 8 and
+17 ms per iteration.
 
 ## Layout
 
@@ -126,6 +131,6 @@ figure, from iterations with a major GC, which have to mark the 300,000 objects.
 | `BUILD`, `MODULE.bazel` | One `j2cl_application` per variant (and a `_pretty` one) |
 | `index.html`, `web/` | The page, the console snippet, recorded results and findings |
 | `test/fuzz.mjs` | Differential test |
-| `rekey/`, `scripts/run-rekey.mjs` | The cross-browser microbenchmark |
+| `rekey/`, `scripts/run-rekey.mjs` | The rebuilds in plain JS, for JS shells |
 
 Private: the trace comes from the reference document.
