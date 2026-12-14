@@ -14,7 +14,7 @@ see <code>DEFAULTS</code> in rekey.js.</p>
 <script>
     setTimeout(() => {
         const q = new URLSearchParams(location.search);
-        const r = runRekey(parseOptions([...q].filter(([k]) => k !== "auto").map(([k, v]) => k + "=" + v)));
+        const r = runRekey(parseOptions([...q].map(([k, v]) => k + "=" + v)));
         r.engine = navigator.userAgent;
         r.summary = summary(r);
         document.getElementById("out").textContent =

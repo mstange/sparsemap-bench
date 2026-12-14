@@ -24,10 +24,6 @@ var DEFAULTS = {
     fixed: false,
 };
 
-function put(array, key, value) {
-    array[key] = value != null ? value : null;
-}
-
 var VALUE = { s: 1 };
 var liveShapes = [];
 
@@ -44,9 +40,9 @@ function runRekey(overrides) {
     var o = {};
     for (var name in DEFAULTS) o[name] = overrides && name in overrides ? overrides[name] : DEFAULTS[name];
     makeLiveShapes(o.shapes);
-    var bases = o.sizes.map(function (n, j) {
+    var bases = o.sizes.map(function (n) {
         var keys = [0];
-        for (var i = 1; i < n; i++) keys.push(Math.floor((i * o.span) / n) + j);
+        for (var i = 1; i < n; i++) keys.push(Math.floor((i * o.span) / n));
         return keys;
     });
     var stroke = 0, sink = 0;
@@ -55,7 +51,7 @@ function runRekey(overrides) {
             var shift = o.fixed ? 0 : stroke;
             for (var m = 0; m < bases.length; m++) {
                 var base = bases[m], array = [];
-                for (var i = 0; i < base.length; i++) put(array, i < o.prefix ? base[i] : base[i] + shift, VALUE);
+                for (var i = 0; i < base.length; i++) array[i < o.prefix ? base[i] : base[i] + shift] = VALUE;
                 sink += array.length;
             }
         }
@@ -79,7 +75,6 @@ function runRekey(overrides) {
         firstMs: times[0],
         trimmedMs: trimmed,
         meanMs: mean,
-        medianMs: sorted[sorted.length >> 1],
         nsPerPut: (trimmed * 1e6) / puts,
         times: times,
         sink: sink,
