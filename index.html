@@ -122,7 +122,7 @@ textarea { width: 100%; min-height: 84px; resize: vertical; font-family: var(--f
   <section aria-labelledby="variants-h">
     <h2 id="variants-h">The variants</h2>
     <div class="variants" id="variants"></div>
-    <p class="card missing" id="missing" hidden>The compiled variants aren't there. Run <code>node scripts/build.mjs</code> (needs Bazel and JDK 21), then reload.</p>
+    <p class="card missing" id="missing" hidden>The compiled variants aren't there. Run <code>node scripts/build.mjs</code> (needs Bazel and JDK 21), then open <code>dist/index.html</code>.</p>
   </section>
 
   <section aria-labelledby="run-h">
@@ -197,14 +197,14 @@ textarea { width: 100%; min-height: 84px; resize: vertical; font-family: var(--f
     <div class="findings" id="findings"></div>
   </section>
 
-  <p class="note">Recorded results for other browsers come from <code>web/results.js</code>, written by <code>node scripts/run.mjs</code>, which runs this page in Firefox and Chrome through WebDriver. The variants' source is in <code>variants/</code>; <code>node scripts/build.mjs --pretty</code> also writes the compiled bundles with readable names to <code>dist/pretty/</code>.</p>
+  <p class="note">Recorded results for other browsers come from <code>web/results.js</code>, written by <code>node scripts/run.mjs</code>, which runs this page in Firefox and Chrome through WebDriver. The variants' source is in <code>variants/</code>; <code>node scripts/build.mjs --pretty</code> also writes the compiled bundles with readable names to <code>dist/compiled/pretty/</code>.</p>
 </div>
 
 <script src="data/reference-trace.js"></script>
-<script src="dist/original.js"></script>
-<script src="dist/tailwalk.js"></script>
-<script src="dist/jsmap.js"></script>
-<script src="dist/dense.js"></script>
+<script src="compiled/original.js"></script>
+<script src="compiled/tailwalk.js"></script>
+<script src="compiled/jsmap.js"></script>
+<script src="compiled/dense.js"></script>
 <script src="web/bench.js"></script>
 <script src="web/snippet.js"></script>
 <script src="web/results.js"></script>

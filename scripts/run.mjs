@@ -1,5 +1,6 @@
-// Runs index.html in Firefox and Chrome through WebDriver and saves each browser's results to
-// web/results.js, which the page shows next to the browser that opened it.
+// Runs dist/index.html (see scripts/build.mjs) in Firefox and Chrome through WebDriver and saves
+// each browser's results to web/results.js and its copy in dist/, which the page shows next to the
+// browser that opened it.
 //   node scripts/run.mjs [firefox,chrome] [machine]
 // With a machine name (e.g. "Intel NUC, Windows") the results are kept apart from other machines'.
 // Uses topsitebench's WebDriver client (TOPSITEBENCH, default ../topsitebench).
@@ -20,7 +21,7 @@ for (const browser of browsers) {
     let s;
     try {
         s = await driver.newSession({ headless: true });
-        await s.navigate(pathToFileURL(path.join(root, "index.html")).href + "?auto");
+        await s.navigate(pathToFileURL(path.join(root, "dist/index.html")).href + "?auto");
         let r = null;
         for (let i = 0; i < 1200 && !r; i++) {
             r = await s.execute("return window.__auto || null");
@@ -33,7 +34,9 @@ for (const browser of browsers) {
         const results = load();
         results.date = new Date().toISOString().slice(0, 10);
         results.engines[machine ? `${browser} ${machine}` : browser] = { name: machine ? `${r.engine}, ${machine}` : r.engine, settings: r.settings, replay: r.replay, rebuilds: r.rebuilds, grid: r.grid };
-        fs.writeFileSync(file, `// Written by scripts/run.mjs.\nvar RESULTS = ${JSON.stringify(results)};\n`);
+        const text = `// Written by scripts/run.mjs.\nvar RESULTS = ${JSON.stringify(results)};\n`;
+        fs.writeFileSync(file, text);
+        fs.writeFileSync(path.join(root, "dist/web/results.js"), text);
     } finally {
         await s?.quit();
         driver.kill();

@@ -8,7 +8,7 @@ import path from "node:path";
 import vm from "node:vm";
 
 const root = path.join(import.meta.dirname, "..");
-for (const f of ["dist/original.js", "dist/tailwalk.js", "dist/jsmap.js", "dist/dense.js", "web/bench.js"]) {
+for (const f of ["dist/compiled/original.js", "dist/compiled/tailwalk.js", "dist/compiled/jsmap.js", "dist/compiled/dense.js", "web/bench.js"]) {
     vm.runInThisContext(fs.readFileSync(path.join(root, f), "utf8"), { filename: f });
 }
 const { Bench, SparseMapVariants } = globalThis;

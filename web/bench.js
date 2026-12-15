@@ -1,4 +1,4 @@
-// Runs the compiled variants (window.SparseMapVariants, registered by dist/<variant>.js).
+// Runs the compiled variants (window.SparseMapVariants, registered by compiled/<variant>.js).
 // Replay: decode() turns a recorded trace into flat arrays once; each variant's Bench.prepare
 // rebuilds the maps from their snapshots (untimed) and Bench.run replays every operation (timed).
 // A sample times a batch of fresh copies lasting at least 50 ms, so a coarse performance.now()

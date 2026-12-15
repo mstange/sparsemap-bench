@@ -9,13 +9,15 @@ page replays a trace of the map calls Docs made while someone typed, the map reb
 topsitebench Docs workload, and synthetic keystrokes, against each one, in whatever browser opens it.
 
 ```
-node scripts/build.mjs --pretty   # dist/<variant>.js, and dist/pretty/ with readable names
-open index.html                   # press Run benchmark (about a minute and a half)
+node scripts/build.mjs --pretty   # the site in dist/, variants in dist/compiled/ (pretty/ readable)
+open dist/index.html              # press Run benchmark (about a minute and a half)
 node test/fuzz.mjs                # every variant against a model of the map, on random traces
 node scripts/run.mjs firefox,chrome "M1 Max Mac"   # optional: records both browsers into web/results.js
 ```
 
 Building needs bazelisk and JDK 21 (Homebrew `openjdk@21`; override with `SPARSEMAP_JAVA_HOME`).
+`dist/` is self-contained: upload it as is to host the page (for example by dropping it on Netlify).
+Edit `index.html`, `web/` and `data/` at the top level; the build copies them into `dist/`.
 `scripts/run.mjs` uses topsitebench's WebDriver client (`TOPSITEBENCH`, default `../topsitebench`).
 
 ## The variants
@@ -130,6 +132,7 @@ browsers between performance and efficiency cores, and Chrome's times alternate 
 | `java/bench/` | The driver and the bundle entry point |
 | `BUILD`, `MODULE.bazel` | One `j2cl_application` per variant (and a `_pretty` one) |
 | `index.html`, `web/` | The page, the console snippet, recorded results and findings |
+| `dist/` | The built site (`node scripts/build.mjs`) |
 | `test/fuzz.mjs` | Differential test |
 | `rekey/`, `scripts/run-rekey.mjs` | The rebuilds in plain JS, for JS shells |
 
