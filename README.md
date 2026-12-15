@@ -136,4 +136,11 @@ browsers between performance and efficiency cores, and Chrome's times alternate 
 | `test/fuzz.mjs` | Differential test |
 | `rekey/`, `scripts/run-rekey.mjs` | The rebuilds in plain JS, for JS shells |
 
-Private: the trace comes from the reference document.
+The reference document is synthetic, and the trace holds positions and value ids, no text.
+
+## License
+
+MIT (see [`LICENSE`](LICENSE)), except for the code reconstructed from Google Docs' compiled code:
+the class in `variants/original` and the array utilities in `java/sparsemap/js/JsArrays.java`, and
+the parts of the other variants that reproduce that class. They are included for research and
+benchmarking and are not offered under the MIT License.
