@@ -5,20 +5,18 @@ to value. Its map class keeps the keys sorted and the values in a JS array index
 which is mostly holes. This repository has that class and three alternatives, written in Java and
 compiled the way Docs compiles kix_core: J2CL, then the Closure Compiler in ADVANCED mode to ES5,
 with J2CL's production defaults (`jre.checks.checkLevel=NORMAL`, `jre.classMetadata=STRIPPED`). A
-page replays a trace of the map calls Docs made while someone typed, the map rebuilds of the
-topsitebench Docs workload, and synthetic keystrokes, against each one, in whatever browser opens it.
+page replays a trace of the map calls Docs made while someone typed against Docs' class and `dense`,
+in whatever browser opens it.
 
 ```
 node scripts/build.mjs --pretty   # the site in dist/, variants in dist/compiled/ (pretty/ readable)
-open dist/index.html              # press Run benchmark (about a minute and a half)
+open dist/index.html              # press Run (a few seconds)
 node test/fuzz.mjs                # every variant against a model of the map, on random traces
-node scripts/run.mjs firefox,chrome "M1 Max Mac"   # optional: records both browsers into web/results.js
 ```
 
 Building needs bazelisk and JDK 21 (Homebrew `openjdk@21`; override with `SPARSEMAP_JAVA_HOME`).
 `dist/` is self-contained: upload it as is to host the page (for example by dropping it on Netlify).
 Edit `index.html`, `web/` and `data/` at the top level; the build copies them into `dist/`.
-`scripts/run.mjs` uses topsitebench's WebDriver client (`TOPSITEBENCH`, default `../topsitebench`).
 
 ## The variants
 
@@ -75,7 +73,9 @@ each. Before 60% of the keys Docs' class rebuilds the values array, one sparse w
 
 ## Findings (2026-12-14, Firefox 164 Nightly and Chrome 161, with the stand-in heap and fresh keys)
 
-Per keystroke, on an M1 Max Mac and an Intel NUC (i5-1340P, Windows, pinned to the performance cores
+Measured with an earlier version of the page, which also timed `tailwalk`, `jsmap`, the workload's
+rebuilds and a grid of synthetic keystrokes (see the history for it and `scripts/run.mjs`). Per
+keystroke, on an M1 Max Mac and an Intel NUC (i5-1340P, Windows, pinned to the performance cores
 with `start /affinity FF`):
 
 | | original | tailwalk | jsmap | dense |
@@ -131,7 +131,7 @@ browsers between performance and efficiency cores, and Chrome's times alternate 
 | `java/sparsemap/js/` | JS array and Map types, and Docs' array utilities |
 | `java/bench/` | The driver and the bundle entry point |
 | `BUILD`, `MODULE.bazel` | One `j2cl_application` per variant (and a `_pretty` one) |
-| `index.html`, `web/` | The page, the console snippet, recorded results and findings |
+| `index.html`, `web/` | The page and the console snippet |
 | `dist/` | The built site (`node scripts/build.mjs`) |
 | `test/fuzz.mjs` | Differential test |
 | `rekey/`, `scripts/run-rekey.mjs` | The rebuilds in plain JS, for JS shells |

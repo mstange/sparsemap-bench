@@ -9,7 +9,6 @@
     var OPS = ["get", "Fd", "wsc", "NA", "shift", "splice", "set", "tsc", "remove", "dIn", "xsc", "lb", "clear", "size", "vsc", "ysc", "usc", "slice"];
     var HELPERS = { wsc: 1, NA: 1, tsc: 1, xsc: 1, vsc: 1, ysc: 1, usc: 1 };
     var ORDER = ["original", "tailwalk", "jsmap", "dense"];
-    var DOCS_MAPS = 67, LOOKUPS_PER_MAP = 620 / 67;
 
     function variants() {
         var all = root.SparseMapVariants || {};
@@ -139,77 +138,5 @@
         });
     }
 
-    // The topsitebench Docs workload's rebuilds (Bench.newRebuilds): four maps with the sizes of the
-    // workload's style-run maps, each keystroke inserting after the first 25 keys of each. Every
-    // variant keeps its own maps across samples, so the keys keep moving. onProgress(done, total).
-    var REBUILDS = { sizes: [193, 609, 757, 329], doc: 43000, prefix: 25 };
-    function rebuildsAsync(opts) {
-        opts = opts || {};
-        var all = root.SparseMapVariants, names = variants(), samples = opts.samples || 7, budget = opts.budgetMs || 50, scen = {}, us = {}, out = {};
-        names.forEach(function (n) {
-            scen[n] = all[n].newRebuilds(REBUILDS.sizes, REBUILDS.doc, REBUILDS.prefix);
-            for (var w = 0; w < 20; w++) all[n].keystroke(scen[n]);
-            us[n] = [];
-        });
-        var steps = [];
-        for (var s = 0; s < samples; s++) names.forEach(function (n, j) { steps.push(names[(j + s) % names.length]); });
-        var done = 0;
-        return new Promise(function (resolve) {
-            (function next() {
-                if (done >= steps.length) {
-                    names.forEach(function (n) { var a = us[n].slice().sort(function (x, y) { return x - y; }); out[n] = { us: a[a.length >> 1], minUs: a[0] }; });
-                    return resolve({ implementations: out, sizes: REBUILDS.sizes, doc: REBUILDS.doc, prefix: REBUILDS.prefix });
-                }
-                var n = steps[done], V = all[n], keys = 0, t0 = performance.now(), t;
-                do { V.keystroke(scen[n]); keys++; t = performance.now() - t0; } while (t < budget || keys < 3);
-                us[n].push(t / keys * 1000);
-                done++;
-                if (opts.onProgress) opts.onProgress(done, steps.length);
-                setTimeout(next, 0);
-            })();
-        });
-    }
-
-    // Synthetic keystrokes (Bench.newScenario): entries per map, how far into the document the edit is,
-    // and lookups per keystroke at Docs' ratio (mix 1) or ten times that. Large maps use fewer maps;
-    // times are scaled to Docs' 67 maps so cells compare.
-    function cases() {
-        var list = [];
-        [44, 375, 2000, 10000].forEach(function (n) {
-            [0.05, 0.5, 0.95, 0.999].forEach(function (at) {
-                [1, 10].forEach(function (mix) { list.push({ n: n, at: at, mix: mix, doc: Math.max(45000, n * 20) }); });
-            });
-        });
-        list.push({ n: 375, at: 0.5, mix: 1, doc: 45000, inserts: 20, label: "inserting 20 new keys per keystroke" });
-        list.push({ n: 10000, at: 0.999, mix: 1, doc: 200000, inserts: 20, label: "inserting 20 new keys per keystroke, at the end" });
-        list.push({ n: 40, at: 0.5, mix: 1, doc: 600, label: "600-character document" });
-        list.push({ n: 40, at: 0.999, mix: 10, doc: 600, label: "600-character document, at the end, read-heavy" });
-        return list;
-    }
-    function timeCase(V, c, maps, budgetMs) {
-        var s = V.newScenario(c.n, maps, c.doc, c.at, Math.round(LOOKUPS_PER_MAP * maps * c.mix), c.inserts || 0);
-        var keys = 0, t0 = performance.now(), t;
-        do { V.keystroke(s); keys++; t = performance.now() - t0; } while (t < budgetMs || keys < 3);
-        return t / keys * 1000 * (DOCS_MAPS / maps);
-    }
-    function runCase(c, budgetMs) {
-        var all = root.SparseMapVariants, names = variants(), maps = Math.max(4, Math.min(DOCS_MAPS, Math.floor(150000 / c.n))), us = {};
-        names.forEach(function (n) { us[n] = Infinity; });
-        for (var r = 0; r < 2; r++) names.forEach(function (n) { us[n] = Math.min(us[n], timeCase(all[n], c, maps, budgetMs)); });
-        return { n: c.n, doc: c.doc, at: c.at, gets: c.mix === 10 ? 6200 : 620, inserts: c.inserts || 0, label: c.label || "", us: us };
-    }
-    // Yields between cases; onRow(row, done, total).
-    function gridAsync(onRow, budgetMs) {
-        var list = cases(), rows = [];
-        return new Promise(function (resolve) {
-            (function next(i) {
-                if (i >= list.length) return resolve(rows);
-                rows.push(runCase(list[i], budgetMs || 50));
-                if (onRow) onRow(rows[i], i + 1, list.length);
-                setTimeout(function () { next(i + 1); }, 0);
-            })(0);
-        });
-    }
-
-    root.Bench = { variants: variants, decode: decode, replayAsync: replayAsync, rebuildsAsync: rebuildsAsync, liveShapes: liveShapes, cases: cases, gridAsync: gridAsync };
+    root.Bench = { variants: variants, decode: decode, replayAsync: replayAsync, liveShapes: liveShapes };
 })(this);
