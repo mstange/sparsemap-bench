@@ -31,9 +31,14 @@ button.secondary { border-color: var(--line); background: var(--bg); color: var(
 button:disabled { opacity: 0.45; cursor: default; }
 .result { display: grid; gap: 10px; }
 .headline { font-size: 1.3rem; font-weight: 600; }
-.row { display: grid; grid-template-columns: 9.5rem 1fr 5.5rem; gap: 12px; align-items: center; font-size: 0.92rem; }
-.row .bar { height: 12px; border-radius: 3px; background: var(--c); min-width: 2px; }
-.row .t { text-align: right; font-variant-numeric: tabular-nums; }
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; font-variant-numeric: tabular-nums; }
+th, td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top; }
+th:first-child, td:first-child { text-align: left; padding-left: 0; }
+th { white-space: nowrap; font-weight: 500; color: var(--muted); font-size: 0.82rem; }
+tbody tr:last-child td { border-bottom: none; }
+td.old { color: var(--old); }
+td.new { color: var(--new); }
+td.x { font-weight: 600; }
 details { border-top: 1px solid var(--line); padding-top: 14px; }
 details > summary { cursor: pointer; font-weight: 600; }
 details > div { display: grid; gap: 12px; margin-top: 12px; }
@@ -50,7 +55,7 @@ textarea { width: 100%; min-height: 72px; resize: vertical; font: 0.78rem ui-mon
   <p>The prototype keeps the values in a dense array, in the same order as the sorted keys. A shift only adds to the keys, and a lookup is a binary search. The API is unchanged.</p>
 
   <div class="demo">
-    <p>This replays the map calls Docs made while someone typed 40 characters and 35 backspaces in a 45,000-character document. It runs both classes in your browser and takes a few seconds.</p>
+    <p>This replays the map calls Docs made while someone typed, in three recordings: near the start of a short document, and near the start and near the end of <a href="https://bugzilla.mozilla.org/show_bug.cgi?id=2085918">a long public document</a>. It runs both classes in your browser and takes about ten seconds.</p>
     <div class="controls">
       <button id="run" type="button">Run</button>
       <span class="muted small" id="status"></span>
@@ -88,6 +93,7 @@ textarea { width: 100%; min-height: 72px; resize: vertical; font: 0.78rem ui-mon
   <details>
     <summary>How it is measured</summary>
     <div class="small">
+      <p>The two recordings of the long document are cut from one recording, made with the snippet below. Their keystroke counts are approximate: the recording doesn't mark where a keystroke starts, so each part runs from its first keystroke to one typical keystroke past its last.</p>
       <p>Before each run, every map is rebuilt from a snapshot taken during recording. After the run, every map must end in exactly the recorded state.</p>
       <p>Each sample replays enough copies of the trace to last at least 50 ms. The result is the median of 7 samples per class, alternating between the classes.</p>
       <p>Each copy has every position moved by one more than the copy before, so no copy writes the same keys as an earlier one. Real typing never repeats positions, and Firefox makes repeated sparse writes to the same keys much faster. <code>?keys=recorded</code> turns this off.</p>
@@ -96,7 +102,6 @@ textarea { width: 100%; min-height: 72px; resize: vertical; font: 0.78rem ui-mon
   </details>
 </main>
 
-<script src="data/reference-trace.js"></script>
 <script src="compiled/original.js"></script>
 <script src="compiled/dense.js"></script>
 <script src="web/bench.js"></script>
@@ -120,34 +125,68 @@ textarea { width: 100%; min-height: 72px; resize: vertical; font: 0.78rem ui-mon
     return "this browser";
   }
 
-  function show(el, r) {
-    var per = r.keystrokes ? 1000 / r.keystrokes : 1000, unit = r.keystrokes ? " µs" : " µs/run";
-    var o = r.implementations.original.medianMs * per, d = r.implementations.dense.medianMs * per;
-    var wrong = ["original", "dense"].filter(function (v) { return r.implementations[v].mismatchedMaps; });
-    var bar = function (label, t, c) {
-      return '<div class="row" style="--c: var(' + c + ')"><span>' + label + '</span><div class="bar" style="width:' + Math.max(0.5, t / o * 100) + '%"></div><span class="t">' + fmt(t, t < 10 ? 1 : 0) + unit + "</span></div>";
-    };
-    el.innerHTML = '<p class="headline">' + fmt(o / d, o / d < 10 ? 1 : 0) + " times faster in " + engineName() + "</p>" +
-      bar("Docs' class", o, "--old") + bar("Prototype", d, "--new") +
-      '<p class="small muted">' + (r.keystrokes ? "Time per keystroke, " : "Time per replay, ") + fmt(r.ops) + " map calls on " + fmt(r.maps) + " maps. " +
-      (wrong.length ? '<span class="warn">Maps ending in the wrong state: ' + wrong.map(function (v) { return v + " " + fmt(r.implementations[v].mismatchedMaps); }).join(", ") + ".</span>" : "Both classes leave every map in the recorded state.") + "</p>";
+  var TRACES = [
+    { file: "data/reference-trace.js", global: "TRACE", label: "Short document (45,000 characters), typing near the start" },
+    { file: "data/long-start.js", global: "TRACE_LONG_START", label: "Long document (228,000 characters), typing near the start" },
+    { file: "data/long-end.js", global: "TRACE_LONG_END", label: "Long document, typing near the end" }
+  ];
+  function load(t) {
+    if (window[t.global]) return Promise.resolve(window[t.global]);
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement("script");
+      s.src = t.file;
+      s.onload = function () { resolve(window[t.global]); };
+      s.onerror = function () { reject(new Error("couldn't load " + t.file)); };
+      document.head.appendChild(s);
+    });
+  }
+
+  function times(r) {
+    var per = r.keystrokes ? 1000 / r.keystrokes : 1000;
+    return { o: r.implementations.original.medianMs * per, d: r.implementations.dense.medianMs * per, wrong: r.implementations.original.mismatchedMaps || r.implementations.dense.mismatchedMaps };
+  }
+  function show(el, rows, unit) {
+    var all = rows.map(function (x) { return times(x.r); });
+    var ratios = all.map(function (t) { return t.o / t.d; });
+    var lo = Math.min.apply(null, ratios), hi = Math.max.apply(null, ratios);
+    var x = function (v) { return fmt(v, v < 10 ? 1 : 0); };
+    var head = rows.length > 1 ? x(lo) + " to " + x(hi) + " times faster" : x(lo) + " times faster";
+    var h = '<p class="headline">' + head + " in " + engineName() + '</p><table><thead><tr><th></th><th>Docs\' class</th><th>Prototype</th><th></th></tr></thead><tbody>';
+    rows.forEach(function (row, i) {
+      var t = all[i];
+      h += "<tr><td>" + row.label + '</td><td class="old">' + fmt(t.o) + unit + '</td><td class="new">' + fmt(t.d) + unit + '</td><td class="x">' + x(ratios[i]) + "&times;</td></tr>";
+    });
+    var wrong = all.some(function (t) { return t.wrong; });
+    h += '</tbody></table><p class="small muted">' + (unit === " µs" ? "Time per keystroke. " : "") + (wrong ? '<span class="warn">Some maps ended in the wrong state.</span>' : "Both classes leave every map in the recorded state.") + "</p>";
+    el.innerHTML = h;
     el.hidden = false;
   }
 
   var busy = false;
   function lock(b) { busy = b; $("run").disabled = $("run-own").disabled = b || !ready; }
   function replay(P, status) {
-    lock(true);
     status(SETTINGS.heap ? "Preparing…" : "Replaying…");
     return new Promise(function (resolve) { setTimeout(resolve, 30); }).then(function () {
       Bench.liveShapes(SETTINGS.heap);
       return Bench.replayAsync(P, { keys: SETTINGS.keys, onProgress: function (d, t) { status("Replaying… " + Math.round(d / t * 100) + "%"); } });
-    }).then(function (r) { status(""); lock(false); return r; });
+    }).then(function (r) { status(""); return r; });
   }
 
   $("run").addEventListener("click", function () {
     if (busy) return;
-    replay(Bench.decode(TRACE), function (s) { $("status").textContent = s; }).then(function (r) { show($("result"), r); });
+    lock(true);
+    var rows = [], status = function (i) { return function (s) { $("status").textContent = s && "Recording " + (i + 1) + " of " + TRACES.length + ": " + s; }; };
+    TRACES.reduce(function (p, t, i) {
+      return p.then(function () {
+        status(i)("loading…");
+        return load(t);
+      }).then(function (T) {
+        return replay(Bench.decode(T), status(i));
+      }).then(function (r) {
+        rows.push({ label: t.label, r: r });
+        show($("result"), rows, " µs");
+      });
+    }, Promise.resolve()).then(function () { $("status").textContent = ""; lock(false); }, function (e) { $("status").textContent = e.message; lock(false); });
   });
 
   $("snippet").textContent = window.RECORD_SNIPPET || "";
@@ -165,7 +204,8 @@ textarea { width: 100%; min-height: 72px; resize: vertical; font: 0.78rem ui-mon
     var P;
     try { P = Bench.decode(JSON.parse($("paste").value.trim())); }
     catch (e) { $("own-status").textContent = "That isn't a trace: " + e.message; return; }
-    replay(P, function (s) { $("own-status").textContent = s; }).then(function (r) { show($("own-result"), r); });
+    lock(true);
+    replay(P, function (s) { $("own-status").textContent = s; }).then(function (r) { show($("own-result"), [{ label: "Your trace", r: r }], r.keystrokes ? " µs" : " µs/run"); lock(false); });
   });
 
   lock(false);

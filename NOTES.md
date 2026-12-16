@@ -61,6 +61,7 @@ with `start /affinity FF`):
 | Rebuilds, Firefox, NUC | 485 µs | 237 µs | 86 µs | 2.9 µs |
 | Rebuilds, Chrome, NUC | 190 µs | 282 µs | 85 µs | 1.7 µs |
 
+- **Superseded for the end of a document:** the recording near the end of the long document from bug 2085918 (see the README) has `dense` 4.3 times faster in Firefox and 7.4 times in node, so the synthetic losses below don't show up in real typing there.
 - **dense** is 20 to 24 times faster on the trace in Firefox and 17 to 20 times in Chrome, and more than 100 times faster on the rebuilds. It loses when typing at the very end of a document, where Docs' shift walks only a few keys while each lookup pays a binary search: at 99.9% of the way through it is up to 2 times slower in Firefox and 2 to 3.1 times in Chrome, and a 600-character document typed at its end with heavy lookups is 2.1 to 3.5 times slower. The absolute loss is up to about 400 µs per keystroke.
 - **jsmap** is 3 to 4 times faster on the trace in Firefox and 2.2 to 2.7 times in Chrome, with the same algorithm. Reads are slower, so it loses at the very end of a document in Chrome (up to 1.8 times) and in small read-heavy documents typed at their end (2 to 2.7 times in both).
 - **The browser gap:** Docs' class is 1.6 times slower in Firefox on the trace and 2.2 to 2.6 times on the rebuilds. jsmap is within 15% of Chrome in Firefox; dense is 1.3 to 1.4 times Chrome's time, at 20 µs.
